@@ -431,7 +431,23 @@ export async function getSessionMessages(sessionId: string): Promise<Message[]> 
 export async function getLastMessage(sessionId: string): Promise<string | undefined> {
   const messages = await getSessionMessages(sessionId);
   const lastUserMsg = [...messages].reverse().find(m => m.role === "user");
-  return lastUserMsg?.content.slice(0, 60);
+  if (!lastUserMsg) return undefined;
+  
+  let content = lastUserMsg.content;
+  
+  // Remove all "System: [timestamp...]" lines (gateway connect/disconnect messages)
+  content = content.replace(/System:\s*\[[^\]]+\][^\n]*/g, '');
+  
+  // Extract actual user message from "[WhatsApp/Telegram +number timestamp] message" format
+  const channelMsgMatch = content.match(/\[(?:WhatsApp|Telegram|Discord|Slack|iMessage|Signal)[^\]]+\]\s*(.+?)(?:\n\[message_id:|$)/s);
+  if (channelMsgMatch) {
+    content = channelMsgMatch[1];
+  }
+  
+  // Clean up whitespace and newlines
+  content = content.replace(/\s+/g, ' ').trim();
+  
+  return content.slice(0, 60) || undefined;
 }
 
 

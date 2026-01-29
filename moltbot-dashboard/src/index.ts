@@ -37,6 +37,12 @@ const app = new Hono();
 // Enable CORS for TRMNL to fetch data
 app.use("/*", cors());
 
+// Skip ngrok browser warning
+app.use("/*", async (c, next) => {
+  await next();
+  c.res.headers.set("ngrok-skip-browser-warning", "true");
+});
+
 // Dashboard HTML page - Vibe Coder Command Center
 app.get("/", async (c) => {
   const snapshot = await getSnapshotCached();
@@ -575,8 +581,14 @@ app.get("/api/trmnl/markup", async (c) => {
   // Build sessions list - sorted by priority, high contrast for e-ink
   const displayedSessions = snapshot.sessions.slice(0, 4);
   const extraCount = Math.max(0, snapshot.sessions.length - 4);
+  
+  // Fetch last messages for each displayed session
+  const lastMessages = await Promise.all(
+    displayedSessions.map(s => getLastMessage(s.id))
+  );
+  
   const sessionsHtml = displayedSessions.map((s, i) => {
-    // High contrast symbols for e-ink
+    // High contrast symbols for e-ink - vertically centered with flexbox
     const symbol = s.state === 'running' ? '●' 
       : s.state === 'needs_you' || s.state === 'error' ? '!' 
       : s.state === 'stuck' ? '◐' 
@@ -586,53 +598,81 @@ app.get("/api/trmnl/markup", async (c) => {
     // Show channel badge (WA, TG, DC, etc.)
     const channelBadge = s.channel !== 'CLI' ? `[${s.channel}]` : '';
     return `
-      <div class="item">
-        <div class="meta"><span class="index">${i + 1}</span></div>
-        <div class="content">
-          <span class="title title--small">${channelBadge ? channelBadge + ' ' : ''}${truncate(s.contact, channelBadge ? 10 : 14)}</span>
-          <span class="description">${symbol} ${timeAgo}</span>
+      <div class="item" style="padding:4px 0">
+        <div class="meta" style="display:flex;align-items:center"><span class="index">${i + 1}</span></div>
+        <div class="content" style="display:flex;flex-direction:column;justify-content:center">
+          <span class="title title--small">${channelBadge ? channelBadge + ' ' : ''}${truncate(s.contact, channelBadge ? 12 : 16)}</span>
+          <span class="description" style="display:flex;align-items:center;gap:4px">${symbol} ${timeAgo}</span>
         </div>
       </div>`;
   }).join('') + (extraCount > 0 ? `
-      <div class="item"><div class="meta"></div><div class="content"><span class="description">+${extraCount} more</span></div></div>` : '');
+      <div class="item" style="padding:4px 0"><div class="meta"></div><div class="content"><span class="description" style="opacity:0.6">+${extraCount} more</span></div></div>` : '');
 
-  // E-ink optimized layout - white bg, black text, borders instead of gray fills
+  // Build status badge (small, consistent position)
+  const statusIcon = overallStatus === 'BLOCKED' || overallStatus === 'OFFLINE' ? '!' 
+    : overallStatus === 'WARNING' ? '▲'
+    : overallStatus === 'STUCK' ? '◐'
+    : overallStatus === 'WORKING' ? '●'
+    : '○';
+  
+  // Build the action hero text (verb-first, actionable)
+  const actionHero = nextAction || (overallStatus === 'WORKING' ? 'Agents running' : 'Waiting for tasks');
+  
+  // Build the reason/blocker line
+  const reasonLine = nextAction 
+    ? (overallStatus === 'BLOCKED' ? `BLOCKER: ${statusDetail}` : `STATUS: ${statusDetail}`)
+    : statusDetail;
+
+  // E-ink optimized layout - balanced aesthetic design
   const markup = `
 <div class="view view--full">
   <div class="layout layout--col layout--stretch-x" style="justify-content:space-between">
     
-    <!-- Top: Status + Next Action (most important info) -->
-    <div style="text-align:center;padding:12px 16px 8px">
-      <div class="value value--xxlarge">${overallStatus}</div>
-      <div class="title title--small">${statusDetail}</div>
-      ${nextAction ? `<div style="margin-top:6px"><span class="label label--inverted">NEXT: ${nextAction}</span></div>` : ''}
-      <div style="display:flex;justify-content:center;gap:60px;margin-top:8px">
-        <div style="text-align:center">
-          <span class="value value--base value--tnums">${lastActivityText}</span>
-          <span class="label label--small" style="margin-left:4px">UPDATE</span>
+    <!-- Top: Action-First Hero Layout - balanced with vertical centering -->
+    <div style="padding:16px 20px 12px">
+      <div style="display:flex;gap:20px;align-items:center">
+        
+        <!-- Left: Action hero -->
+        <div style="flex:1;min-width:0">
+          <!-- Small status badge -->
+          <div class="label label--small" style="letter-spacing:0.5px">${statusIcon} ${overallStatus}${primarySession ? ` • ${primarySession.contact}` : ''}</div>
+          
+          <!-- Hero: the action (single line, medium size for readability) -->
+          <div class="value value--large" style="margin-top:8px;line-height:1.15">${truncate(actionHero, 26)}</div>
+          
+          <!-- Supporting reason -->
+          <div class="label label--small" style="margin-top:10px;opacity:0.65">${truncate(reasonLine, 42)}</div>
         </div>
-        <div style="text-align:center">
-          <span class="value value--base value--tnums">${formatCost(totalCost)}</span>
-          <span class="label label--small" style="margin-left:4px">COST</span>
+        
+        <!-- Right: Stats row (horizontal, uniform sizing with centered content) -->
+        <div style="display:flex;gap:10px;flex-shrink:0">
+          <div style="border:2px solid #000;padding:10px 8px;text-align:center;width:68px">
+            <div class="label label--small">UPDATE</div>
+            <div class="value value--base value--tnums" style="margin-top:4px">${lastActivityText.replace(' ago', '')}</div>
+          </div>
+          <div style="border:2px solid #000;padding:10px 8px;text-align:center;width:68px">
+            <div class="label label--small">COST</div>
+            <div class="value value--base value--tnums" style="margin-top:4px">${formatCost(totalCost)}</div>
+          </div>
         </div>
+        
       </div>
     </div>
     
-    <!-- Bottom: Sessions + QR - e-ink optimized (border, not gray bg) -->
-    <div style="margin:0 -10px -10px -10px;border-top:2px solid #000;padding:10px 16px;display:flex;align-items:flex-start;gap:20px">
+    <!-- Bottom: Sessions + QR - balanced with consistent margins -->
+    <div style="margin:0 -10px -10px -10px;border-top:2px solid #000;padding:12px 20px;display:flex;align-items:center;gap:24px">
       <div style="flex:1;min-width:0">
         <div class="list">${sessionsHtml || `<span class="label">No active sessions</span>`}</div>
       </div>
-      <div style="text-align:center;flex-shrink:0">
-        <img src="${qrDataUrl}" style="width:72px;height:72px;display:block" />
-        <span class="label label--small">${qrTarget === "session" ? "→ FIX" : "SCAN"}</span>
+      <div style="border:2px solid #000;padding:10px;text-align:center;flex-shrink:0">
+        <img src="${qrDataUrl}" style="width:80px;height:80px;display:block" />
+        <span class="label label--small" style="margin-top:4px;display:block">${qrTarget === "session" ? "→ FIX" : "DASHBOARD"}</span>
       </div>
     </div>
     
   </div>
   
   <div class="title_bar">
-    <img class="image" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000'%3E%3Ctext x='4' y='18' font-size='16'%3E🦞%3C/text%3E%3C/svg%3E" />
     <span class="title">Clawdbot</span>
     <span class="instance">${snapshot.gateway.connected ? '● Online' : '○ Offline'}</span>
   </div>
