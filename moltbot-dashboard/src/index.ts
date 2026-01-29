@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { html, raw } from "hono/html";
 import {
+  getSnapshotCached,
   getRealSnapshot,
   getSessionMessages,
   getLastMessage,
@@ -10,6 +11,8 @@ import {
   formatRelativeTime,
   formatUptime,
   getStateLabel,
+  calculateCost,
+  formatCost,
   type MoltbotSnapshot,
   type SessionState,
 } from "./moltbot";
@@ -36,7 +39,7 @@ app.use("/*", cors());
 
 // Dashboard HTML page - Vibe Coder Command Center
 app.get("/", async (c) => {
-  const snapshot = await getRealSnapshot();
+  const snapshot = await getSnapshotCached();
   const topAlert = snapshot.alerts[0];
 
   return c.html(html`
@@ -463,157 +466,175 @@ function truncate(str: string, len: number): string {
   return str.slice(0, len - 3) + "...";
 }
 
-// TRMNL Markup endpoint - returns ready-to-render HTML for e-ink
-// Using official TRMNL Framework classes: https://usetrmnl.com/framework/docs
+// TRMNL Markup endpoint - "Agent Pager" Design
+// Answers: "Do I need to do something? What exactly?"
 app.get("/api/trmnl/markup", async (c) => {
-  const snapshot = await getRealSnapshot();
-  const topAlert = snapshot.alerts[0];
+  const snapshot = await getSnapshotCached();
   
-  // Get last messages for each session
-  const sessionsWithMessages = await Promise.all(
-    snapshot.sessions.slice(0, 4).map(async (s) => ({
-      ...s,
-      lastMessage: await getLastMessage(s.id),
-    }))
-  );
+  // Get the primary session (already sorted by urgency - errors/blocked first)
+  const primarySession = snapshot.sessions[0];
+  
+  // Calculate total cost across all sessions
+  const totalCost = snapshot.sessions.reduce((sum, s) => {
+    const input = s.tokenUsage?.input || 0;
+    const output = s.tokenUsage?.output || 0;
+    return sum + calculateCost(input, output, s.model);
+  }, 0);
+  
+  // Find blocked/error session for actionable "Next Action" display
+  const blockedSession = snapshot.sessions.find(s => s.state === 'needs_you' || s.state === 'error');
+  const stuckSession = snapshot.sessions.find(s => s.state === 'stuck');
+  const contextRiskSession = snapshot.sessions.find(s => s.state === 'context_risk');
+  
+  // Get last message for blocked session (actionable context)
+  const blockedMessage = blockedSession ? await getLastMessage(blockedSession.id) : null;
+  
+  // Get proof of life - last activity across all sessions
+  const lastActivity = snapshot.sessions.length > 0 
+    ? Math.min(...snapshot.sessions.map(s => s.lastUpdateAgo))
+    : null;
+  const lastActivityText = lastActivity !== null 
+    ? (lastActivity < 60 ? `${lastActivity}s ago` : `${Math.floor(lastActivity / 60)}m ago`)
+    : 'No activity';
 
-  // QR links to Clawdbot's built-in web UI with auth token
-  let clawdbotWebUrl = process.env.CLAWDBOT_URL;
-  if (!clawdbotWebUrl) {
+  // QR code - deep link to blocked session if exists, otherwise dashboard
+  let dashboardUrl = process.env.DASHBOARD_URL;
+  let qrTarget = "dashboard";
+  if (!dashboardUrl) {
     try {
       const ngrokRes = await fetch("http://127.0.0.1:4040/api/tunnels");
       const ngrokData = await ngrokRes.json() as { tunnels: { public_url: string }[] };
       const ngrokUrl = ngrokData.tunnels[0]?.public_url;
-      
       const { readFileSync } = await import("fs");
       const config = JSON.parse(readFileSync(`${process.env.HOME}/.clawdbot/clawdbot.json`, "utf-8"));
       const token = config.gateway?.auth?.token;
       
-      clawdbotWebUrl = token ? `${ngrokUrl}?token=${token}` : ngrokUrl;
+      // Deep link to blocked session for instant action
+      if (blockedSession) {
+        dashboardUrl = token 
+          ? `${ngrokUrl}/session/${blockedSession.id}?token=${token}` 
+          : `${ngrokUrl}/session/${blockedSession.id}`;
+        qrTarget = "session";
+      } else {
+        dashboardUrl = token ? `${ngrokUrl}?token=${token}` : ngrokUrl;
+      }
     } catch {
-      clawdbotWebUrl = `http://${getLocalIp()}:18789`;
+      dashboardUrl = `http://${getLocalIp()}:3007`;
     }
   }
-  const dashboardUrl = process.env.DASHBOARD_URL || clawdbotWebUrl || "http://localhost:18789";
   
   const qrDataUrl = await QRCode.toDataURL(dashboardUrl, {
-    width: 96,
+    width: 80,
     margin: 0,
     color: { dark: "#000000", light: "#ffffff" },
   });
 
-  // State symbols for e-ink
-  const stateSymbol = (state: SessionState) => {
-    const symbols: Record<SessionState, string> = {
-      running: "●", stuck: "◐", needs_you: "!", error: "✕", context_risk: "▲", idle: "○"
-    };
-    return symbols[state];
-  };
+  // Determine overall status with actionable "Next Action"
+  let overallStatus: string;
+  let statusDetail: string;
+  let nextAction: string | null = null;
+  
+  if (!snapshot.gateway.connected) {
+    overallStatus = "OFFLINE";
+    statusDetail = "Gateway not running";
+    nextAction = "Run: clawdbot gateway";
+  } else if (blockedSession) {
+    overallStatus = "BLOCKED";
+    if (blockedSession.state === 'error') {
+      statusDetail = `Error: ${blockedSession.contact}`;
+      nextAction = `Check logs for ${blockedSession.contact}`;
+    } else {
+      statusDetail = blockedMessage 
+        ? truncate(blockedMessage, 35) 
+        : `Input needed: ${blockedSession.contact}`;
+      nextAction = `Reply to ${blockedSession.contact}`;
+    }
+  } else if (contextRiskSession && contextRiskSession.contextPercent > 85) {
+    overallStatus = "WARNING";
+    statusDetail = `Context ${contextRiskSession.contextPercent}%`;
+    nextAction = `Summarize ${contextRiskSession.contact}`;
+  } else if (stuckSession) {
+    overallStatus = "STUCK";
+    const mins = Math.floor(stuckSession.lastUpdateAgo / 60);
+    statusDetail = `${stuckSession.contact} idle ${mins}m`;
+    nextAction = `Check ${stuckSession.contact}`;
+  } else if (snapshot.summary.running > 0) {
+    overallStatus = "WORKING";
+    const workingCount = snapshot.summary.running;
+    statusDetail = workingCount > 1 
+      ? `${workingCount} agents active`
+      : `On: ${primarySession?.contact || "task"}`;
+  } else if (snapshot.sessions.length > 0) {
+    overallStatus = "IDLE";
+    statusDetail = "Waiting for tasks";
+  } else {
+    overallStatus = "READY";
+    statusDetail = "No active sessions";
+  }
 
-  // Build sessions list HTML with better styling
-  const sessionsHtml = sessionsWithMessages.length === 0 
-    ? `<div class="flex flex--row flex--center p--medium"><span class="text--gray-50">No active sessions</span></div>`
-    : sessionsWithMessages.slice(0, 3).map(s => `
-        <div class="flex flex--row flex--between flex--center-y p--small border--h-5">
-          <div class="flex flex--row flex--center-y gap gap--small">
-            <span class="value value--medium">${stateSymbol(s.state)}</span>
-            <div class="flex flex--col">
-              <span class="title title--small">${truncate(s.contact, 18)}</span>
-              <span class="description" data-clamp="1">${s.lastMessage ? truncate(s.lastMessage, 32) : formatRelativeTime(s.lastActivity)}</span>
-            </div>
-          </div>
-          <div class="flex flex--col flex--right gap gap--xsmall">
-            <span class="label label--small ${s.state === 'running' ? '' : 'label--inverted'}">${s.state.toUpperCase().replace('_', ' ')}</span>
-            ${s.contextPercent > 70 ? `<span class="text--gray-40" style="font-size: 10px">CTX ${s.contextPercent}%</span>` : ''}
-          </div>
+  // Build sessions list - sorted by priority, high contrast for e-ink
+  const displayedSessions = snapshot.sessions.slice(0, 4);
+  const extraCount = Math.max(0, snapshot.sessions.length - 4);
+  const sessionsHtml = displayedSessions.map((s, i) => {
+    // High contrast symbols for e-ink
+    const symbol = s.state === 'running' ? '●' 
+      : s.state === 'needs_you' || s.state === 'error' ? '!' 
+      : s.state === 'stuck' ? '◐' 
+      : s.state === 'context_risk' ? '▲'
+      : '○';
+    const timeAgo = s.lastUpdateAgo < 60 ? `${s.lastUpdateAgo}s` : `${Math.floor(s.lastUpdateAgo / 60)}m`;
+    // Show channel badge (WA, TG, DC, etc.)
+    const channelBadge = s.channel !== 'CLI' ? `[${s.channel}]` : '';
+    return `
+      <div class="item">
+        <div class="meta"><span class="index">${i + 1}</span></div>
+        <div class="content">
+          <span class="title title--small">${channelBadge ? channelBadge + ' ' : ''}${truncate(s.contact, channelBadge ? 10 : 14)}</span>
+          <span class="description">${symbol} ${timeAgo}</span>
         </div>
-      `).join("");
+      </div>`;
+  }).join('') + (extraCount > 0 ? `
+      <div class="item"><div class="meta"></div><div class="content"><span class="description">+${extraCount} more</span></div></div>` : '');
 
-  // Status indicator
-  const statusIcon = snapshot.summary.healthy ? '✓' : '⚠';
-  const statusText = snapshot.summary.healthy 
-    ? 'All systems nominal'
-    : (topAlert?.message || 'Needs attention');
-
-  // TRMNL Framework markup - polished dashboard design
+  // E-ink optimized layout - white bg, black text, borders instead of gray fills
   const markup = `
 <div class="view view--full">
-  <div class="layout layout--col">
+  <div class="layout layout--col layout--stretch-x" style="justify-content:space-between">
     
-    <!-- Main Content Area -->
-    <div class="flex flex--row stretch-y">
-      
-      <!-- Left Panel: Stats -->
-      <div class="flex flex--col p--medium gap gap--medium" style="width: 55%">
-        
-        <!-- Status Banner -->
-        <div class="flex flex--row flex--center-y gap gap--small bg--gray-75 p--small rounded--sm">
-          <span class="value value--large">${statusIcon}</span>
-          <span class="title title--small">${statusText}</span>
+    <!-- Top: Status + Next Action (most important info) -->
+    <div style="text-align:center;padding:12px 16px 8px">
+      <div class="value value--xxlarge">${overallStatus}</div>
+      <div class="title title--small">${statusDetail}</div>
+      ${nextAction ? `<div style="margin-top:6px"><span class="label label--inverted">NEXT: ${nextAction}</span></div>` : ''}
+      <div style="display:flex;justify-content:center;gap:60px;margin-top:8px">
+        <div style="text-align:center">
+          <span class="value value--base value--tnums">${lastActivityText}</span>
+          <span class="label label--small" style="margin-left:4px">UPDATE</span>
         </div>
-        
-        <!-- Stats Grid: 2x2 -->
-        <div class="flex flex--row gap gap--medium stretch-x">
-          <div class="flex flex--col flex--center bg--gray-70 p--medium rounded--sm stretch">
-            <span class="value value--xxxlarge value--tnums">${snapshot.summary.running}</span>
-            <span class="label label--small">RUNNING</span>
-          </div>
-          <div class="flex flex--col flex--center bg--gray-70 p--medium rounded--sm stretch">
-            <span class="value value--xxxlarge value--tnums ${snapshot.summary.needsAttention > 0 ? '' : ''}">${snapshot.summary.needsAttention}</span>
-            <span class="label label--small ${snapshot.summary.needsAttention > 0 ? 'label--inverted' : ''}">ATTENTION</span>
-          </div>
+        <div style="text-align:center">
+          <span class="value value--base value--tnums">${formatCost(totalCost)}</span>
+          <span class="label label--small" style="margin-left:4px">COST</span>
         </div>
-        
-        <div class="flex flex--row gap gap--medium stretch-x">
-          <div class="flex flex--col flex--center bg--gray-70 p--small rounded--sm stretch">
-            <span class="value value--xlarge value--tnums">${snapshot.sessions.length}</span>
-            <span class="label label--small">TOTAL</span>
-          </div>
-          <div class="flex flex--col flex--center bg--gray-70 p--small rounded--sm stretch">
-            <span class="value value--large">${snapshot.gateway.connected ? '●' : '○'}</span>
-            <span class="label label--small">${snapshot.gateway.connected ? 'ONLINE' : 'OFFLINE'}</span>
-          </div>
-          <div class="flex flex--col flex--center bg--gray-70 p--small rounded--sm stretch">
-            <span class="value value--medium">${snapshot.channels.filter(c => c.status === 'connected').length}/${snapshot.channels.length}</span>
-            <span class="label label--small">CHANNELS</span>
-          </div>
-        </div>
-        
       </div>
-      
-      <!-- Right Panel: Sessions + QR -->
-      <div class="flex flex--col p--medium gap gap--small stretch" style="width: 45%">
-        
-        <!-- Sessions Header -->
-        <div class="flex flex--row flex--between flex--center-y">
-          <span class="title title--small">Active Sessions</span>
-          <span class="text--gray-50" style="font-size: 11px">${sessionsWithMessages.length} total</span>
-        </div>
-        
-        <!-- Sessions List -->
-        <div class="flex flex--col stretch-y bg--gray-75 rounded--sm" style="overflow: hidden">
-          ${sessionsHtml}
-        </div>
-        
-        <!-- QR Footer -->
-        <div class="flex flex--row flex--between flex--center-y pt--small">
-          <div class="flex flex--col gap gap--xsmall">
-            <span class="text--gray-40" style="font-size: 10px">SCAN FOR FULL DASHBOARD</span>
-            <span class="description">${dashboardUrl.replace(/^https?:\/\//, '').slice(0, 24)}</span>
-          </div>
-          <img src="${qrDataUrl}" style="width: 52px; height: 52px;" />
-        </div>
-        
-      </div>
-      
     </div>
-
+    
+    <!-- Bottom: Sessions + QR - e-ink optimized (border, not gray bg) -->
+    <div style="margin:0 -10px -10px -10px;border-top:2px solid #000;padding:10px 16px;display:flex;align-items:flex-start;gap:20px">
+      <div style="flex:1;min-width:0">
+        <div class="list">${sessionsHtml || `<span class="label">No active sessions</span>`}</div>
+      </div>
+      <div style="text-align:center;flex-shrink:0">
+        <img src="${qrDataUrl}" style="width:72px;height:72px;display:block" />
+        <span class="label label--small">${qrTarget === "session" ? "→ FIX" : "SCAN"}</span>
+      </div>
+    </div>
+    
   </div>
-
+  
   <div class="title_bar">
     <img class="image" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000'%3E%3Ctext x='4' y='18' font-size='16'%3E🦞%3C/text%3E%3C/svg%3E" />
-    <span class="title">Moltbot</span>
-    <span class="instance">${formatRelativeTime(snapshot.timestamp)}</span>
+    <span class="title">Clawdbot</span>
+    <span class="instance">${snapshot.gateway.connected ? '● Online' : '○ Offline'}</span>
   </div>
 </div>`;
 

@@ -71,6 +71,49 @@ export interface MoltbotSnapshot {
 // In-memory store for tracking deltas
 const lastTokenCounts: Map<string, { tokens: number; timestamp: number }> = new Map();
 
+// Snapshot caching for reliability (single-flight + TTL)
+let cachedSnapshot: { ts: number; snapshot: MoltbotSnapshot } | null = null;
+let inflightRequest: Promise<MoltbotSnapshot> | null = null;
+const CACHE_TTL_MS = 8000; // 8 second cache
+
+export async function getSnapshotCached(): Promise<MoltbotSnapshot> {
+  const now = Date.now();
+  
+  // Return cached if fresh
+  if (cachedSnapshot && now - cachedSnapshot.ts < CACHE_TTL_MS) {
+    return cachedSnapshot.snapshot;
+  }
+  
+  // Single-flight: if request in progress, wait for it
+  if (inflightRequest) {
+    return inflightRequest;
+  }
+  
+  // Start new request
+  inflightRequest = (async () => {
+    try {
+      const snap = await getRealSnapshot();
+      cachedSnapshot = { ts: Date.now(), snapshot: snap };
+      return snap;
+    } catch (error) {
+      // On failure, return stale data with alert if available
+      if (cachedSnapshot) {
+        const staleSnap = { ...cachedSnapshot.snapshot };
+        staleSnap.alerts = [
+          { level: "warning" as const, message: "STALE DATA - Gateway unreachable" },
+          ...staleSnap.alerts,
+        ];
+        return staleSnap;
+      }
+      throw error;
+    } finally {
+      inflightRequest = null;
+    }
+  })();
+  
+  return inflightRequest;
+}
+
 function deriveSessionState(session: {
   updatedAt: number;
   aborted: boolean;
@@ -113,6 +156,24 @@ function statePriority(state: SessionState): number {
   return priority[state];
 }
 
+// Read session metadata to get actual channel info
+async function getSessionMetadata(agentId: string): Promise<Map<string, any>> {
+  const metadata = new Map<string, any>();
+  try {
+    const { readFileSync, existsSync } = await import("fs");
+    const sessionFile = `${process.env.HOME}/.clawdbot/agents/${agentId}/sessions/sessions.json`;
+    if (existsSync(sessionFile)) {
+      const data = JSON.parse(readFileSync(sessionFile, "utf-8"));
+      for (const [key, value] of Object.entries(data)) {
+        metadata.set(key, value);
+      }
+    }
+  } catch {
+    // Ignore errors
+  }
+  return metadata;
+}
+
 // Fetch real data from Clawdbot gateway
 export async function getRealSnapshot(): Promise<MoltbotSnapshot> {
   try {
@@ -124,6 +185,19 @@ export async function getRealSnapshot(): Promise<MoltbotSnapshot> {
 
     const jsonStart = statusOutput.indexOf("{");
     const statusData = JSON.parse(statusOutput.slice(jsonStart));
+    
+    // Load session metadata for channel info
+    const agentIds = new Set<string>();
+    for (const s of statusData.sessions?.recent || []) {
+      agentIds.add(s.agentId || "main");
+    }
+    const allMetadata = new Map<string, any>();
+    for (const agentId of agentIds) {
+      const meta = await getSessionMetadata(agentId);
+      for (const [k, v] of meta) {
+        allMetadata.set(k, v);
+      }
+    }
 
     // Parse channel from linkChannel
     const channels: Channel[] = [];
@@ -140,7 +214,8 @@ export async function getRealSnapshot(): Promise<MoltbotSnapshot> {
     const sessions: Session[] = (statusData.sessions?.recent || []).map(
       (s: any) => {
         const keyParts = (s.key || "").split(":");
-        const contact = keyParts[2] || keyParts[1] || "Unknown";
+        const contactPart = keyParts[2] || keyParts[1] || "Unknown";
+        const agentId = s.agentId || "main";
         const sessionId = s.sessionId || s.key;
         const totalTokens = s.totalTokens || 0;
         const updatedAt = s.updatedAt || Date.now();
@@ -157,11 +232,33 @@ export async function getRealSnapshot(): Promise<MoltbotSnapshot> {
           tokenDelta,
         });
         
+        // Use agent name if contact is generic "main", otherwise use contact
+        const contact = contactPart === "main" 
+          ? (agentId === "main" ? "Console" : agentId)
+          : contactPart;
+        
+        // Get channel from session metadata (more accurate than kind)
+        const sessionMeta = allMetadata.get(s.key);
+        const actualChannel = sessionMeta?.channel || sessionMeta?.lastChannel || s.kind;
+        
+        // Map to friendly channel name
+        const channelMap: Record<string, string> = {
+          direct: "CLI",
+          whatsapp: "WA",
+          telegram: "TG",
+          discord: "DC",
+          slack: "SL",
+          imessage: "iM",
+          signal: "SG",
+          webchat: "Web",
+        };
+        const channel = channelMap[actualChannel] || actualChannel || "CLI";
+        
         return {
           id: sessionId,
-          agentId: s.agentId || "main",
-          channel: "webchat",
-          contact: contact === "main" ? "Console" : contact,
+          agentId,
+          channel,
+          contact,
           messageCount: Math.floor(totalTokens / 100),
           lastMessage: undefined,
           lastActivity: new Date(updatedAt).toISOString(),
@@ -180,8 +277,13 @@ export async function getRealSnapshot(): Promise<MoltbotSnapshot> {
       }
     );
 
-    // Sort by urgency (errors first, then stuck, then running)
-    sessions.sort((a, b) => statePriority(a.state) - statePriority(b.state));
+    // Sort by priority (urgency) first, then by recency
+    // This ensures blocked/error sessions appear at top for glanceability
+    sessions.sort((a, b) => {
+      const priorityDiff = statePriority(a.state) - statePriority(b.state);
+      if (priorityDiff !== 0) return priorityDiff;
+      return a.lastUpdateAgo - b.lastUpdateAgo;
+    });
 
     // Generate alerts
     const alerts: Alert[] = [];
@@ -238,30 +340,23 @@ export async function getRealSnapshot(): Promise<MoltbotSnapshot> {
     };
   } catch (error) {
     console.error("Failed to fetch from Clawdbot:", error);
-    return getOfflineSnapshot();
+    return getErrorSnapshot(error);
   }
 }
 
-// Fallback when gateway is offline
-function getOfflineSnapshot(): MoltbotSnapshot {
+// Error state when gateway is offline - NO fake data
+function getErrorSnapshot(error: unknown): MoltbotSnapshot {
+  const errorMsg = error instanceof Error ? error.message : "Unknown error";
   return {
     gateway: {
       connected: false,
-      error: "Gateway unreachable",
+      error: errorMsg,
     },
     channels: [],
     sessions: [],
-    agents: [
-      {
-        id: "main",
-        name: "Clawd",
-        status: "error",
-        model: "unknown",
-        activeSessions: 0,
-      },
-    ],
-    alerts: [{ level: "critical", message: "Gateway offline - start with: clawdbot gateway", sessionId: undefined }],
-    summary: { running: 0, needsAttention: 1, healthy: false },
+    agents: [],
+    alerts: [{ level: "critical", message: `Gateway error: ${errorMsg}`, sessionId: undefined }],
+    summary: { running: 0, needsAttention: 0, healthy: false },
     timestamp: new Date().toISOString(),
   };
 }
@@ -339,10 +434,7 @@ export async function getLastMessage(sessionId: string): Promise<string | undefi
   return lastUserMsg?.content.slice(0, 60);
 }
 
-// Keep getMockSnapshot for testing
-export function getMockSnapshot(): MoltbotSnapshot {
-  return getRealSnapshot() as any; // Now returns real data!
-}
+
 
 // Format tokens to human readable
 export function formatTokens(tokens: number): string {
@@ -353,6 +445,45 @@ export function formatTokens(tokens: number): string {
     return `${(tokens / 1000).toFixed(1)}K`;
   }
   return tokens.toString();
+}
+
+// Model pricing per 1M tokens (as of Jan 2025)
+const MODEL_PRICING: Record<string, { input: number; output: number }> = {
+  // Claude 3.5 / 4
+  "claude-sonnet-4-20250514": { input: 3.00, output: 15.00 },
+  "claude-sonnet-4": { input: 3.00, output: 15.00 },
+  "claude-haiku-4-5-20250514": { input: 0.80, output: 4.00 },
+  "claude-haiku-4-5": { input: 0.80, output: 4.00 },
+  "claude-3-5-sonnet-20241022": { input: 3.00, output: 15.00 },
+  "claude-3-5-sonnet": { input: 3.00, output: 15.00 },
+  "claude-3-5-haiku-20241022": { input: 0.80, output: 4.00 },
+  "claude-3-5-haiku": { input: 0.80, output: 4.00 },
+  // Claude 3
+  "claude-3-opus-20240229": { input: 15.00, output: 75.00 },
+  "claude-3-opus": { input: 15.00, output: 75.00 },
+  "claude-3-sonnet-20240229": { input: 3.00, output: 15.00 },
+  "claude-3-haiku-20240307": { input: 0.25, output: 1.25 },
+  // Default fallback (haiku pricing)
+  "default": { input: 0.80, output: 4.00 },
+};
+
+// Calculate cost from tokens and model
+export function calculateCost(inputTokens: number, outputTokens: number, model: string): number {
+  const pricing = MODEL_PRICING[model] || MODEL_PRICING["default"];
+  const inputCost = (inputTokens / 1_000_000) * pricing.input;
+  const outputCost = (outputTokens / 1_000_000) * pricing.output;
+  return inputCost + outputCost;
+}
+
+// Format cost to human readable
+export function formatCost(cost: number): string {
+  if (cost < 0.001) {
+    return "<1¢";
+  }
+  if (cost < 0.10) {
+    return `${(cost * 100).toFixed(1)}¢`;
+  }
+  return `$${cost.toFixed(2)}`;
 }
 
 // Format relative time

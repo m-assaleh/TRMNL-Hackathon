@@ -1,22 +1,28 @@
-# 🦞 Moltbot Dashboard for TRMNL
+# 🦞 Clawdbot Agent Pager for TRMNL
 
-> Real-time monitoring of your Moltbot AI assistant on a beautiful e-ink display
+> **"Do I need to do something?"** — Ambient AI agent monitoring on e-ink
 
-Built for the **Zed x TRMNL Hackathon** (January 2026)
+Built from scratch for the **Zed x TRMNL Hackathon** (Berlin, January 2026)
 
-![Moltbot](https://img.shields.io/badge/Moltbot-Dashboard-orange)
-![TRMNL](https://img.shields.io/badge/TRMNL-Plugin-blue)
+![Built with Zed](https://img.shields.io/badge/Built%20with-Zed-blue)
+![TRMNL](https://img.shields.io/badge/TRMNL-Plugin-black)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-## What is this?
+## The Problem
 
-[Moltbot](https://clawd.bot) (formerly Clawdbot) is the viral open-source AI assistant that connects Claude/GPT to WhatsApp, Telegram, Discord, and more. This TRMNL plugin gives you a **glanceable dashboard** of your Moltbot activity:
+When you have AI agents running tasks in the background (coding, chatting, automating), you're constantly context-switching to check: "Is it done? Did it fail? Does it need me?"
 
-- 🟢 **Gateway Status** — Is your AI assistant online?
-- 📱 **Channel Health** — WhatsApp, Telegram, Discord, Slack status
-- 💬 **Active Sessions** — Who's chatting with your AI?
-- 📊 **Token Usage** — Track your AI costs at a glance
-- ⚡ **Agent Status** — Idle, thinking, or executing?
+## The Solution
+
+A glanceable e-ink display that answers one question: **"Do I need to do something right now?"**
+
+- **WORKING** — All agents running fine, go back to your focus work
+- **BLOCKED** — An agent needs your input + shows the exact message + QR deep-links to fix it
+- **STUCK** — An agent hasn't progressed in 10+ minutes
+- **WARNING** — Context window near limit, needs summarization
+- **COST** — Real-time spend tracking so you don't burn money
+
+This is an **"agent pager"** — it only interrupts you when necessary.
 
 ## Screenshots
 
@@ -55,7 +61,7 @@ pnpm install
 pnpm dev
 ```
 
-Server runs at `http://localhost:3000`
+Server runs at `http://localhost:3007`
 
 ### 2. Expose to Internet
 
@@ -63,7 +69,7 @@ For TRMNL to poll your server, expose it publicly:
 
 ```bash
 # Option A: ngrok
-ngrok http 3000
+ngrok http 3007
 
 # Option B: Deploy to Railway/Render/Fly.io
 ```
@@ -120,20 +126,20 @@ ngrok http 3000
 }
 ```
 
-## Connecting to Real Moltbot
+## How It Works
 
-Currently using mock data. To connect to your actual Moltbot gateway:
+The dashboard connects to your **Clawdbot gateway** via CLI:
 
-1. Ensure Moltbot gateway is running (`moltbot gateway`)
-2. Update `src/moltbot.ts` to use the WebSocket client
-3. The gateway runs at `ws://localhost:18789`
-
-```typescript
-// TODO: Implement real Moltbot connection
-const client = new MoltbotClient({ host: 'localhost', port: 18789 });
-await client.connect();
-const status = await client.request('system-status');
+```bash
+clawdbot gateway call status --json
 ```
+
+This returns real-time data about all active sessions, token usage, context window status, and more. The dashboard:
+
+1. **Caches** data for 8 seconds to prevent request pileups
+2. **Sorts sessions by urgency** (errors → blocked → stuck → running → idle)
+3. **Calculates costs** using real model pricing (Claude Sonnet, Haiku, etc.)
+4. **Deep-links QR codes** directly to blocked sessions for instant action
 
 ## Tech Stack
 
@@ -158,13 +164,15 @@ moltbot-dashboard/
 └── README.md
 ```
 
-## Roadmap
+## Key Features
 
-- [ ] Real Moltbot WebSocket integration
-- [ ] Historical token usage chart
-- [ ] Cost estimation ($)
-- [ ] Notification support (urgent messages)
-- [ ] Multi-agent support
+- ✅ **Real data** from Clawdbot gateway (not mock)
+- ✅ **Actionable "Next Action"** banner — tells you exactly what to do
+- ✅ **Smart QR deep-linking** — scans go directly to blocked sessions
+- ✅ **E-ink optimized** — high contrast, no gray backgrounds
+- ✅ **Session priority sorting** — most urgent sessions shown first
+- ✅ **Cost tracking** — real-time spend with model-specific pricing
+- ✅ **Snapshot caching** — reliable polling, no request pileups
 
 ## License
 
@@ -172,4 +180,4 @@ MIT
 
 ---
 
-Built with 🦞 at the Zed x TRMNL Hackathon, Berlin 2026
+Built with Zed at the Zed x TRMNL Hackathon, Berlin 2026 🦞

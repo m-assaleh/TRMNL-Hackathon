@@ -832,6 +832,411 @@ Use any CDN-enabled JS chart library (Highcharts, Chartkick).
 
 ---
 
+# 🔬 Oracle Research Findings (Deep Dive)
+
+## Global Patterns (Apply to Most Components)
+
+### Responsive Prefixes
+Many utilities support:
+- **Size breakpoints**: `sm:`, `md:`, `lg:` (mobile-first; larger inherits smaller)
+- **Orientation**: `portrait:`
+- **Combined**: `md:portrait:...`
+- **Bit-depth variants** (not universal): `1bit:`, `2bit:`, `4bit:` (notably supported by **Label**, not by **Gap**)
+
+### "Base" Modifiers
+Several components have a `--base` modifier (e.g., `value--base`, `title--base`, `progress-bar--base`) which equals the unmodified default but is useful for **resetting in responsive chains**.
+
+### Typical HTML Style
+Most "components" are just semantic div/spans with framework classes:
+```html
+<div class="component component--modifier ...">...</div>
+```
+
+---
+
+## Complete Component Reference from Oracle
+
+### View Component
+- `view` - Base container
+- `view--full` - Full 800×480
+- `view--half_horizontal` - Top/bottom half
+- `view--half_vertical` - Left/right half  
+- `view--quadrant` - Quarter screen
+- `screen--no-bleed` - Remove outer padding (on parent)
+
+**Structure with title bar:**
+```html
+<div class="view view--full">
+  <div class="layout ...">
+    <!-- content -->
+  </div>
+  <div class="title_bar">...</div>
+</div>
+```
+
+### Layout Component (Container-Level)
+**Direction:**
+- `layout layout--row` (horizontal)
+- `layout layout--col` (vertical)
+
+**Alignment (on container):**
+- Horizontal: `layout--left`, `layout--center-x`, `layout--right`
+- Vertical: `layout--top`, `layout--center-y`, `layout--bottom`
+- Both: `layout--center`
+
+**Stretch (container affects children):**
+- `layout--stretch`, `layout--stretch-x`, `layout--stretch-y`
+
+**Child-only stretch:**
+- `stretch-x`, `stretch-y` on individual children
+
+### Flex Component (Utility-Level)
+**Base:**
+- `flex flex--row`, `flex flex--col`
+- `flex--row-reverse`, `flex--col-reverse`
+- `inline-flex`
+
+**Alignment:**
+- Main axis: `flex--left`, `flex--center-x`, `flex--right`
+- Cross axis: `flex--top`, `flex--center-y`, `flex--bottom`
+
+**Distribution:**
+- `flex--between`, `flex--around`, `flex--evenly`
+
+**Stretch (container):**
+- `flex--stretch`, `flex--stretch-x`, `flex--stretch-y`
+
+**Item controls:**
+- `stretch`, `stretch-x`, `stretch-y` - child stretch
+- `no-shrink` - prevents shrinking
+- `grow`, `shrink-0`, `flex-none`, `flex-initial`
+- `self--start`, `self--center`, `self--end`, `self--stretch`
+- `basis--36`, `basis--20`, `basis--24`
+- `order--last`, `order--first`, `order--2`, `order---1`
+
+**Wrapping:**
+- `flex--wrap`, `flex--nowrap`, `flex--wrap-reverse`
+- Multi-line: `flex--content-start|center|end|between|around|evenly|stretch`
+
+### Gap Component
+**Predefined sizes:**
+- `gap` (default), `gap--base` (explicit default)
+- `gap--none`, `gap--xsmall`, `gap--small`, `gap--medium`
+- `gap--large`, `gap--xlarge`, `gap--xxlarge`
+
+**Arbitrary:** `gap--[Npx]` where N is 0–50 (not responsive)
+
+**Distribution:** `gap--auto` (pushes items to edges)
+
+**Responsive:** `md:gap--large`, `portrait:gap--small`
+**Note:** No bit-depth variants for gap.
+
+### Title Bar Component
+```html
+<div class="title_bar">
+  <img class="image" src="icon.svg" />
+  <span class="title">App Name</span>
+  <span class="instance">Context</span>
+</div>
+```
+
+### Title Component
+- `title` (default)
+- `title--base` (explicit default)
+- `title--small`
+
+### Value Component (Metric Typography)
+**Sizes:**
+- `value--xxsmall`, `value--xsmall`, `value--small`
+- `value` / `value--base` (default)
+- `value--large`, `value--xlarge`, `value--xxlarge`, `value--xxxlarge`
+
+**Numeric formatting:**
+- `value--tnums` (tabular numbers for aligned columns)
+
+**Responsive:** Supports all prefixes
+
+### Format Value (Auto Number Formatting)
+```html
+<div class="value value--xlarge" data-value-format="true">2345678</div>
+<!-- Renders as: 2.35M -->
+
+<div class="value" data-value-format="true" data-value-locale="en-US">$123456</div>
+<!-- Renders as: $123K -->
+```
+Supported currencies: `$ € £ ¥ ₴ ₹ ₪ ₩ ₫ ₱ ₽ ₿`
+
+### Label Component (Status Chips/Tags)
+**Variants:**
+- `label` (default)
+- `label--outline`
+- `label--underline`
+- `label--gray` (formerly `label--gray-out`)
+- `label--inverted` (high contrast)
+
+**Responsive:** Supports size + orientation + bit-depth
+Example: `md:portrait:1bit:label--outline`
+
+**With clamp:** `<span class="label" data-clamp="1">Long text...</span>`
+
+### Item Component (List Rows)
+**Emphasis levels:**
+- `item` (default)
+- `item--emphasis-1` (default)
+- `item--emphasis-2`
+- `item--emphasis-3` (strongest)
+
+**Structure:**
+```html
+<div class="item item--emphasis-2">
+  <div class="meta">
+    <span class="index">1</span>
+  </div>
+  <div class="content">
+    <span class="title">Title here</span>
+    <span class="description">Description</span>
+  </div>
+  <div class="meta">5m ago</div>
+</div>
+```
+
+### Progress Component
+**Progress Bar:**
+- `progress-bar` (base)
+- `progress-bar--small`, `progress-bar--base`, `progress-bar--large`
+- `progress-bar--emphasis-2`, `progress-bar--emphasis-3`
+
+```html
+<div class="progress-bar progress-bar--small">
+  <div class="fill" style="width: 65%"></div>
+</div>
+```
+
+**Progress Dots:**
+- `progress-dots`, `progress-dots--small`, `progress-dots--large`
+```html
+<div class="progress-dots">
+  <span class="dot dot--filled"></span>
+  <span class="dot dot--current"></span>
+  <span class="dot dot--empty"></span>
+</div>
+```
+
+### Divider Component
+**Orientation:**
+- `divider` or `divider--h` (horizontal)
+- `divider--v` (vertical)
+
+**Background targeting:**
+- `divider--on-white`, `divider--on-light`
+- `divider--on-dark`, `divider--on-black`
+
+### Clamp Component (Text Truncation)
+```html
+<div data-clamp="1">Single line with ellipsis...</div>
+<div data-clamp="2">Two lines max...</div>
+<div data-clamp="N">N lines...</div>
+```
+Legacy: `clamp--1` through `clamp--50`
+
+### Table Component
+**Sizes:**
+- `table` (default), `table--base`
+- `table--large`, `table--small`, `table--xsmall`
+- `table--indexed` (with index column)
+
+**Features:**
+- Overflow engine: Auto "and X more" row
+- Clamp integration: `data-clamp` on cells
+
+### Size Utilities
+**Fixed sizes:** `w--0` to `w--96`, `h--0` to `h--96`
+Common: `4`=16px, `8`=32px, `16`=64px, `24`=96px, `32`=128px
+
+**Arbitrary:** `w--[150px]`, `h--[225px]` (0-800px range)
+
+**Dynamic:** `w--full`, `h--full`, `w--auto`, `h--auto`
+
+**Min/Max:** `w--min-{size}`, `w--max-{size}`, `h--min-{size}`, `h--max-{size}`
+
+### Spacing Utilities
+**Margin:** `m--{size}`, `mt--`, `mr--`, `mb--`, `ml--`, `mx--`, `my--`
+**Padding:** `p--{size}`, `pt--`, `pr--`, `pb--`, `pl--`, `px--`, `py--`
+
+### Background Colors (Dithered Grayscale)
+- `bg--black`, `bg--white`
+- `bg--gray-10` through `bg--gray-75`
+
+### Text Colors (Dithered Grayscale)
+- `text--black`, `text--white`
+- `text--gray-10` through `text--gray-75`
+
+### Text Alignment
+- `text--left`, `text--center`, `text--right`, `text--justify`
+
+### Border (Dithered)
+- `border--h-1` to `border--h-7` (horizontal, 1=black, 7=white)
+- `border--v-1` to `border--v-7` (vertical)
+
+### Image
+- `image-dither` - Apply dithering for e-ink
+- Object fit via style: `fill`, `contain`, `cover`
+
+---
+
+## Practical Mapping for Moltbot Dashboard
+
+| Dashboard Element | Recommended Components |
+|-------------------|------------------------|
+| **Running agents count** | `value value--xxlarge value--tnums` + `label` "RUNNING" |
+| **Agents needing attention** | `value--xlarge` count + `item` list with `item--emphasis-2/3` |
+| **Session states** | `columns` or `flex--wrap` grid of labeled counts |
+| **Token usage** | `value` with `data-value-format="true"` + optional progress bar |
+| **Context percentage** | `progress-bar` (`fill` width) + `value--small` "72%" |
+| **Alerts** | `item` list + `label--inverted` for critical, `label--outline` for warnings |
+| **QR code** | `<img>` in fixed-size container with `no-shrink` |
+| **Title bar** | `title_bar` with icon, `title`, and `instance` |
+
+---
+
+## Risks and Guardrails (E-ink + TRMNL Rendering)
+
+1. **Avoid animated charts** - explicitly called out in docs
+2. **Use tabular numbers** (`value--tnums`) for aligned state tables
+3. **Keep layouts stable** - use `no-shrink` for QR and key counts; use `stretch-x` on flexible panels
+4. **Use label bit-depth variants** for richer displays, but keep high-contrast (outline/inverted) as defaults for 1-bit
+5. **Consider Table component** for dense, structured data (many agents/sessions)
+6. **QR needs perfect scannability** - generate high-contrast SVG server-side at guaranteed pixel size
+
+---
+
+# ⚠️ Troubleshooting: CSS Not Rendering in Browser
+
+## Problem
+When previewing TRMNL markup in a local browser, the CSS from `https://usetrmnl.com/css/latest/plugins.css` loads but layouts appear broken - everything stacks vertically, no flex/grid layouts work, backgrounds don't show.
+
+## Root Cause Analysis (In Progress)
+
+### What We Tried
+1. **CDN includes** - Loading CSS/JS from `usetrmnl.com/css/latest/plugins.css` and `plugins.js`
+2. **Inter font** - Loading Google Fonts Inter with weights 300-700
+3. **Body classes** - Adding `environment trmnl` to body element
+4. **Screen wrapper** - Wrapping content in `div.screen`
+5. **Complex utility classes** - Using `flex flex--row`, `gap gap--small`, `bg--gray-70`, etc.
+
+### What We Learned from Official TRMNL Plugins
+Examining actual plugin source code from https://github.com/usetrmnl/plugins:
+
+**Hacker News plugin** (`lib/hacker_news/views/full.html.erb`):
+```html
+<div class="screen">
+  <div class="layout">
+    <div class="columns">
+      <div class="column">
+        <div class="list">
+          <div class="item">
+            <div class="meta"><span class="index">1</span></div>
+            <div class="content">
+              <span class="title title--small">Post title</span>
+              <div class="flex gap--small">
+                <span class="label label--small label--underline">votes</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="title_bar">
+    <img class="image" src="icon.svg" />
+    <span class="title">Hacker News</span>
+    <span class="instance">Category</span>
+  </div>
+</div>
+```
+
+**Stock Price plugin** (`lib/stock_price/views/full.html.erb`):
+```html
+<div class="view view--full">
+  <div class="layout layout--col gap--space-between">
+    <div class="columns h-full">
+      <div class="column gap--space-between h-full">
+        <!-- content -->
+        <div class="w-full b-h-gray-5"></div>
+        <!-- more content -->
+      </div>
+    </div>
+  </div>
+  <div class="title_bar">
+    <img class="image" src="icon.svg" />
+    <span class="title">Stock Prices</span>
+  </div>
+</div>
+```
+
+### Key Differences from Documentation
+
+| What Docs Say | What Plugins Actually Use |
+|---------------|---------------------------|
+| `layout layout--col` | `layout` (simple) or `layout layout--col gap--space-between` |
+| `flex flex--row` | `flex` (simple) with `gap--small` |
+| `bg--gray-70` | Often no backgrounds, or minimal use |
+| `view view--full > layout > content > title_bar` | `title_bar` is SIBLING after layout, not inside |
+| Complex modifier stacking | Simpler, fewer modifiers |
+
+### Shortened Class Names Observed
+The plugins use abbreviated class names not in docs:
+- `h-full` instead of `h--full`
+- `w-full` instead of `w--full`  
+- `b-h-gray-5` for horizontal border (not `border--h-5`)
+
+## Possible Solutions to Investigate
+
+### 1. Use Simpler Markup Pattern
+Instead of utility-heavy approach, use component-based:
+```html
+<div class="screen">
+  <div class="layout">
+    <div class="columns">
+      <div class="column">...</div>
+    </div>
+  </div>
+  <div class="title_bar">...</div>
+</div>
+```
+
+### 2. Check TRMNL Renderer Context
+The CSS may require being rendered by TRMNL's server-side renderer which:
+- Adds computed styles
+- Processes `data-*` attributes via JS
+- May inject additional CSS variables
+
+### 3. Use trmnlp Dev Server
+Official local dev tool: https://github.com/usetrmnl/trmnlp
+- Ruby-based server that properly renders TRMNL markup
+- Handles CSS injection correctly
+- Provides accurate preview
+
+### 4. Inline Styles Fallback
+For hackathon, consider hybrid approach:
+- Use TRMNL semantic classes for structure (`columns`, `item`, `list`)
+- Use inline styles for layout (`display: flex`, `gap: 8px`)
+
+## Dev Tools to Check
+When CSS isn't working, inspect in browser DevTools:
+1. Network tab: Is `plugins.css` loading (200 status)?
+2. Elements tab: Are classes being applied to elements?
+3. Computed styles: What CSS rules are actually applied?
+4. Console: Any JS errors from `plugins.js`?
+
+## Resources
+- TRMNL Plugin Dev Kit: https://github.com/usetrmnl/trmnlp
+- Official Plugins Source: https://github.com/usetrmnl/plugins
+- Framework Docs: https://usetrmnl.com/framework/docs
+- Help Center: https://help.usetrmnl.com
+
+---
+
 # Documentation Links
 
 | Component | URL |
