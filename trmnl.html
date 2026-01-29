@@ -1,0 +1,249 @@
+<style>
+  :root{
+    --bg:#f8f9fa; --ink:#0d1117; --muted:#57606a; --hair:#d0d7de;
+    --accent:#0969da; --success:#1a7f37; --warning:#9a6700; --danger:#cf222e;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --border-width: 2px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{background:var(--bg); color:var(--ink)}
+  body{width:800px; height:480px; overflow:hidden; position:relative}
+  .page{width:800px; height:480px; padding:20px; font-family:var(--sans)}
+  
+  /* Header */
+  .header{
+    display:flex; justify-content:space-between; align-items:center;
+    padding-bottom:16px;
+    border-bottom:var(--border-width) solid var(--hair);
+    margin-bottom:16px;
+  }
+  .brand{display:flex; align-items:center; gap:12px}
+  .logo{
+    width:48px; height:48px;
+    background:transparent;
+    border:var(--border-width) solid var(--ink);
+    border-radius:14px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:26px;
+  }
+  .brand-text h1{font-size:20px; font-weight:700; letter-spacing:-0.3px}
+  .brand-text .tagline{font-size:11px; color:var(--muted); margin-top:2px; font-family:var(--mono)}
+  
+  .header-stats{display:flex; gap:16px; align-items:center}
+  .stat-box{
+    text-align:center;
+    padding:8px 16px;
+    background:#fff;
+    border:var(--border-width) solid var(--hair);
+    border-radius:10px;
+  }
+  .stat-box .num{font-size:22px; font-weight:800; font-family:var(--mono); color:var(--accent)}
+  .stat-box .label{font-size:9px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin-top:2px}
+  .uptime-box{
+    padding:8px 14px;
+    background:linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%);
+    border:var(--border-width) solid #34d399;
+    border-radius:10px;
+    text-align:center;
+  }
+  .uptime-box .num{font-size:14px; font-weight:700; font-family:var(--mono); color:#065f46}
+  .uptime-box .label{font-size:9px; color:#047857; text-transform:uppercase; letter-spacing:.5px; margin-top:1px}
+
+  /* KPI Row */
+  .kpis{
+    display:grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap:12px;
+    margin-bottom:16px;
+  }
+  .kpi{
+    background:#fff;
+    border:var(--border-width) solid var(--hair);
+    border-radius:12px;
+    padding:14px;
+    text-align:center;
+    position:relative;
+    overflow:hidden;
+  }
+  .kpi::before{
+    content:'';
+    position:absolute;
+    top:0; left:0; right:0;
+    height:4px;
+    background:var(--hair);
+  }
+  .kpi.running::before{background:var(--success)}
+  .kpi.stuck::before{background:var(--warning)}
+  .kpi.error::before{background:var(--danger)}
+  .kpi.total::before{background:var(--accent)}
+  .kpi .value{font-size:32px; font-weight:800; font-family:var(--mono); line-height:1}
+  .kpi .title{font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin-top:6px}
+
+  /* Sessions Grid */
+  .sessions-header{
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:10px;
+  }
+  .sessions-header h2{font-size:13px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.5px}
+  .sessions-header .hint{font-size:10px; color:var(--muted); font-family:var(--mono)}
+  
+  .sessions{
+    display:grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap:12px;
+  }
+  .session{
+    background:#fff;
+    border:var(--border-width) solid var(--hair);
+    border-radius:14px;
+    padding:14px;
+    display:flex;
+    gap:12px;
+    align-items:center;
+    transition: box-shadow 0.15s, border-color 0.15s;
+  }
+  .session:hover{
+    border-color:#a0aab4;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+  .session-icon{
+    width:42px; height:42px;
+    background:transparent;
+    border-radius:12px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:20px;
+    flex-shrink:0;
+  }
+  .session-icon.error{border:var(--border-width) solid var(--danger)}
+  .session-icon.stuck{border:var(--border-width) solid var(--warning)}
+  .session-icon.running{border:var(--border-width) solid var(--success)}
+  
+  .session-info{flex:1; min-width:0}
+  .session-name{font-size:13px; font-weight:600; display:flex; align-items:center; gap:8px}
+  .session-model{font-size:10px; color:var(--muted); font-family:var(--mono); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .session-meta{display:flex; gap:6px; margin-top:6px; flex-wrap:wrap}
+  
+  .tag{
+    font-size:9px;
+    font-family:var(--mono);
+    padding:3px 8px;
+    border-radius:6px;
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:.3px;
+  }
+  .tag.error{background:#fee2e2; color:#b91c1c; border:var(--border-width) solid #fca5a5}
+  .tag.stuck{background:#fef3c7; color:#92400e; border:var(--border-width) solid #fcd34d}
+  .tag.running{background:#d1fae5; color:#065f46; border:var(--border-width) solid #6ee7b7}
+  .tag.muted{background:#f3f4f6; color:var(--muted); border:var(--border-width) solid var(--hair)}
+
+  .session-time{
+    font-size:10px;
+    color:var(--muted);
+    font-family:var(--mono);
+    text-align:right;
+    white-space:nowrap;
+  }
+  .session-time .ago{font-weight:600; color:var(--ink)}
+
+  /* Footer */
+  .footer{
+    position:absolute;
+    left:0; bottom:0;
+    width:800px; height:32px;
+    border-top:var(--border-width) solid var(--hair);
+    background:linear-gradient(#fff, #f8f9fa);
+    font-family:var(--mono);
+    font-size:10px;
+    color:var(--muted);
+    display:flex; justify-content:space-between; align-items:center;
+    padding:0 20px;
+  }
+  .footer-dot{
+    width:6px; height:6px;
+    border-radius:50%;
+    background:var(--success);
+    display:inline-block;
+    margin-right:6px;
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse{
+    0%, 100%{opacity:1}
+    50%{opacity:0.5}
+  }
+</style>
+
+<div class="page">
+  <!-- Header -->
+  <div class="header">
+    <div class="brand">
+      <div class="logo">🦞</div>
+      <div class="brand-text">
+        <h1>Moltbot</h1>
+        <div class="tagline">Agent Monitoring Dashboard</div>
+      </div>
+    </div>
+    <div class="header-stats">
+      <div class="stat-box">
+        <div class="num">{{ running_count }}/{{ total_sessions }}</div>
+        <div class="label">Active</div>
+      </div>
+      <div class="uptime-box">
+        <div class="num">⏱ {{ gateway_uptime }}</div>
+        <div class="label">Uptime</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KPIs -->
+  <div class="kpis">
+    <div class="kpi running">
+      <div class="value">{{ running_count }}</div>
+      <div class="title">Running</div>
+    </div>
+    <div class="kpi stuck">
+      <div class="value">{% assign stuck = 0 %}{% for s in sessions %}{% if s.state == "done" %}{% assign stuck = stuck | plus: 1 %}{% endif %}{% endfor %}{{ stuck }}</div>
+      <div class="title">Ready</div>
+    </div>
+    <div class="kpi error">
+      <div class="value">{% assign errors = 0 %}{% for s in sessions %}{% if s.state == "error" %}{% assign errors = errors | plus: 1 %}{% endif %}{% endfor %}{{ errors }}</div>
+      <div class="title">Errors</div>
+    </div>
+    <div class="kpi total">
+      <div class="value">{{ total_sessions }}</div>
+      <div class="title">Total</div>
+    </div>
+  </div>
+
+  <!-- Sessions -->
+  <div class="sessions-header">
+    <h2>Active Sessions</h2>
+    <div class="hint">state • model • last update</div>
+  </div>
+  
+  <div class="sessions">
+    {% for s in sessions %}
+    <div class="session">
+      <div class="session-icon {{ s.state }}">{{ s.state_emoji }}</div>
+      <div class="session-info">
+        <div class="session-name">{{ s.contact }}</div>
+        <div class="session-model">{{ s.model }}</div>
+        <div class="session-meta">
+          <span class="tag {{ s.state }}">{{ s.state }}</span>
+          <span class="tag muted">{{ s.tokens_total }} tokens</span>
+          <span class="tag muted">{{ s.context_percent }}% ctx</span>
+        </div>
+      </div>
+      <div class="session-time">
+        <div class="ago">{{ s.last_update }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- Footer -->
+  <div class="title_bar">
+  <span class="title"> </span>
+  <span class="instance"> </span>
+</div>
