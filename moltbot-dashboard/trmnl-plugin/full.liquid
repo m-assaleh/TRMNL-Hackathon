@@ -1,0 +1,99 @@
+<!-- Moltbot Command Center for TRMNL - Vibe Coder Edition -->
+<!-- Polling URL: YOUR_SERVER_URL/api/trmnl -->
+
+<div class="screen">
+  <div class="view view--full">
+    <!-- Header with Status Banner -->
+    <div class="layout layout--col gap--space-between">
+      <div class="flex justify_between align_center">
+        <span class="title title--large">🦞 Moltbot</span>
+        <span class="label label--small">{{ updated_at }}</span>
+      </div>
+      
+      <!-- ACTION BANNER - Most important info -->
+      <div class="layout layout--row align_center gap--small" style="margin-top: 8px; padding: 8px 12px; background: {% if banner_level == 'critical' %}#2a1515{% elsif banner_level == 'warning' %}#2a2515{% else %}#1a1a1a{% endif %}; border-radius: 6px; border-left: 3px solid {% if banner_level == 'critical' %}#ef4444{% elsif banner_level == 'warning' %}#f59e0b{% else %}#22c55e{% endif %};">
+        <span class="label label--medium" style="{% if banner_level == 'critical' %}color: #fca5a5;{% elsif banner_level == 'warning' %}color: #fcd34d;{% endif %}">
+          {{ status_banner }}
+        </span>
+      </div>
+    </div>
+
+    <!-- Quick Stats Row -->
+    <div class="layout layout--row gap--medium" style="margin-top: 12px;">
+      <div class="item item--col" style="flex: 1; text-align: center;">
+        <span class="value value--xlarge">{{ running_count }}</span>
+        <span class="label label--xsmall">RUNNING</span>
+      </div>
+      <div class="item item--col" style="flex: 1; text-align: center;">
+        <span class="value value--xlarge {% if attention_count > 0 %}text--negative{% endif %}">{{ attention_count }}</span>
+        <span class="label label--xsmall">ATTENTION</span>
+      </div>
+      <div class="item item--col" style="flex: 1; text-align: center;">
+        <span class="value value--xlarge">{{ total_sessions }}</span>
+        <span class="label label--xsmall">TOTAL</span>
+      </div>
+      <div class="item item--col" style="flex: 1; text-align: center;">
+        <span class="value value--medium {% if gateway_status == 'Online' %}text--positive{% else %}text--negative{% endif %}">{{ gateway_status }}</span>
+        <span class="label label--xsmall">GATEWAY</span>
+      </div>
+    </div>
+
+    <!-- Divider -->
+    <div style="border-bottom: 1px solid #333; margin: 12px 0;"></div>
+
+    <!-- Sessions - Sorted by Urgency -->
+    <div class="layout layout--col gap--small">
+      <span class="label label--small" style="opacity: 0.6;">AGENT SESSIONS</span>
+      
+      {% for session in sessions limit: 4 %}
+      <div class="layout layout--row justify_between align_center" style="padding: 8px; background: {% if session.state == 'error' or session.state == 'needs_you' %}#2a1515{% elsif session.state == 'stuck' or session.state == 'context_risk' %}#2a2515{% else %}#1a1a1a{% endif %}; border-radius: 6px; border-left: 3px solid {% if session.state == 'error' or session.state == 'needs_you' %}#ef4444{% elsif session.state == 'stuck' %}#eab308{% elsif session.state == 'context_risk' %}#f97316{% elsif session.state == 'running' %}#22c55e{% else %}#6b7280{% endif %};">
+        <div class="item item--col" style="flex: 2;">
+          <div class="layout layout--row align_center gap--xsmall">
+            <span class="label label--medium">{{ session.state_emoji }}</span>
+            <span class="label label--medium" style="font-weight: 600;">{{ session.contact }}</span>
+          </div>
+          <span class="label label--xsmall" style="opacity: 0.6;">{{ session.last_update }}{% if session.token_delta %} • Δ{{ session.token_delta }}{% endif %}</span>
+        </div>
+        <div class="item item--col align_end">
+          {% if session.context_display %}
+            <span class="label label--small {% if session.context_percent > 90 %}text--negative{% else %}text--warning{% endif %}">CTX {{ session.context_display }}</span>
+          {% else %}
+            <span class="label label--xsmall" style="opacity: 0.5;">{{ session.tokens_total }} tok</span>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+      
+      {% if sessions.size == 0 %}
+      <div style="padding: 16px; text-align: center; opacity: 0.5;">
+        <span class="label label--medium">No active sessions</span>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Alerts Section (if any) -->
+    {% if alerts.size > 0 %}
+    <div style="margin-top: 12px; border-top: 1px solid #333; padding-top: 12px;">
+      <span class="label label--xsmall" style="opacity: 0.6;">ALERTS</span>
+      {% for alert in alerts limit: 2 %}
+      <div class="layout layout--row align_center gap--xsmall" style="margin-top: 4px;">
+        <span class="label label--xsmall {% if alert.level == 'critical' %}text--negative{% elsif alert.level == 'warning' %}text--warning{% endif %}">
+          {% if alert.level == 'critical' %}⚠{% elsif alert.level == 'warning' %}⚡{% else %}ℹ{% endif %}
+          {{ alert.message }}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Channel Status (small, bottom) -->
+    <div class="layout layout--row justify_between align_center" style="margin-top: auto; padding-top: 12px; opacity: 0.6;">
+      <div class="layout layout--row gap--xsmall">
+        {% for channel in channels %}
+          <span class="label label--xsmall">{{ channel.icon }}{% if channel.status == 'connected' %}✓{% else %}✗{% endif %}</span>
+        {% endfor %}
+      </div>
+      <span class="label label--xsmall">{% if has_interrupt_channel %}Can notify{% else %}No notify channel{% endif %}</span>
+    </div>
+  </div>
+</div>

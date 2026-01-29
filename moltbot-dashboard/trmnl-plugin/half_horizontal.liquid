@@ -1,0 +1,38 @@
+<!-- Moltbot Dashboard - Half Horizontal Layout -->
+
+<div class="view view--half_horizontal">
+  <div class="layout layout--col gap--small">
+    <!-- Header -->
+    <div class="flex justify_between align_center">
+      <span class="title title--large">🦞 Moltbot</span>
+      <span class="label label--small {% if gateway_status == 'Online' %}text--positive{% else %}text--negative{% endif %}">
+        {{ gateway_status }}
+      </span>
+    </div>
+
+    <!-- Quick Stats -->
+    <div class="layout layout--row gap--medium">
+      <div class="item item--col">
+        <span class="value value--medium">{{ channels_connected }}/{{ channels_total }}</span>
+        <span class="label label--xsmall">channels</span>
+      </div>
+      <div class="item item--col">
+        <span class="value value--medium">{{ session_count }}</span>
+        <span class="label label--xsmall">sessions</span>
+      </div>
+      <div class="item item--col">
+        <span class="value value--small">{{ total_tokens_in }}</span>
+        <span class="label label--xsmall">tokens in</span>
+      </div>
+    </div>
+
+    <!-- Latest Session -->
+    {% if sessions.size > 0 %}
+    {% assign latest = sessions[0] %}
+    <div class="item item--col" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #333;">
+      <span class="label label--small">{{ latest.icon }} {{ latest.contact }}</span>
+      <span class="label label--xsmall" style="opacity: 0.7;">{{ latest.last_message }}</span>
+    </div>
+    {% endif %}
+  </div>
+</div>

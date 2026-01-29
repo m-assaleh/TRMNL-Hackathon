@@ -1,0 +1,39 @@
+# Moltbot Dashboard TRMNL Plugin
+# https://github.com/YOUR_USERNAME/moltbot-trmnl
+
+name: Moltbot Dashboard
+description: Real-time view of your Moltbot AI assistant - sessions, channels, token usage
+author: Hackathon Team
+version: 1.0.0
+
+# Plugin Strategy
+strategy: polling
+
+# Polling Configuration
+# Replace with your deployed server URL (e.g., ngrok, Railway, Vercel)
+polling_url: "http://YOUR_SERVER:3000/api/trmnl"
+polling_interval: 60  # seconds
+
+# Supported layouts
+layouts:
+  - full
+  - half_horizontal
+
+# Custom form fields for user configuration
+custom_fields:
+  - keyname: server_url
+    field_type: text
+    name: Server URL
+    description: "URL of your Moltbot dashboard server (e.g., https://your-server.com)"
+    default: "http://localhost:3000"
+    required: true
+
+  - keyname: refresh_interval
+    field_type: select
+    name: Refresh Interval
+    description: How often to update the display
+    options:
+      - "30 seconds": 30
+      - "1 minute": 60
+      - "5 minutes": 300
+    default: 60
