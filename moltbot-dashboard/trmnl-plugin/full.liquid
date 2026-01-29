@@ -46,7 +46,7 @@
       <span class="label label--small" style="opacity: 0.6;">AGENT SESSIONS</span>
       
       {% for session in sessions limit: 4 %}
-      <div class="layout layout--row justify_between align_center" style="padding: 8px; background: {% if session.state == 'error' or session.state == 'needs_you' %}#2a1515{% elsif session.state == 'stuck' or session.state == 'context_risk' %}#2a2515{% else %}#1a1a1a{% endif %}; border-radius: 6px; border-left: 3px solid {% if session.state == 'error' or session.state == 'needs_you' %}#ef4444{% elsif session.state == 'stuck' %}#eab308{% elsif session.state == 'context_risk' %}#f97316{% elsif session.state == 'running' %}#22c55e{% else %}#6b7280{% endif %};">
+      <div class="layout layout--row justify_between align_center" style="padding: 8px; background: {% if session.state == 'error' or session.state == 'needs_you' %}#2a1515{% elsif session.state == 'context_risk' %}#2a2515{% else %}#1a1a1a{% endif %}; border-radius: 6px; border-left: 3px solid {% if session.state == 'error' or session.state == 'needs_you' %}#ef4444{% elsif session.state == 'done' %}#22c55e{% elsif session.state == 'context_risk' %}#f97316{% elsif session.state == 'running' %}#22c55e{% else %}#6b7280{% endif %};">
         <div class="item item--col" style="flex: 2;">
           <div class="layout layout--row align_center gap--xsmall">
             <span class="label label--medium">{{ session.state_emoji }}</span>
